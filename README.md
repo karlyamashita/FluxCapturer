@@ -52,3 +52,13 @@ See `docs/PROTOCOL.md` for the framing behavior implemented by the current sourc
 ## License
 
 MIT. See `LICENSE`.
+
+## Version management
+
+Run `VersionManager.bat` (Python 3 with Tkinter required). The editor uses a version-history sidebar, editable version, release title and release message, and New, Save, Delete and Close buttons. The editor opens on the current saved release. New prepares the next patch version and clears the release fields; Save selects the saved release and updates both projects in `Versions.props` for a new or current release. Unsaved changes prompt for confirmation before switching releases, creating a new draft, deleting or closing. Editing an older release leaves the current version unchanged. Deleting the current release promotes the highest remaining version after confirmation. History is stored under `ProjectExtensions` to keep the MSBuild file valid. Rebuild both projects afterward. No version is incremented automatically.
+
+Query the installed executable with `FluxCapturer.exe --version` (works even when a host is already running). Query the actual running normal/standalone host with `await FluxTransportSession.GetHostVersionAsync()` from the client library. The query uses a separate pipe connection and does not open a serial or TCP transport. Older hosts do not support the request; handle exceptions. Legacy direct serial capture mode does not expose the transport pipe.
+
+## High-throughput diagnostics
+
+FC diagnostic logging is disabled by default in `FluxCapturer.ini`; optional diagnostic queues are bounded and may omit diagnostic entries under load. This does not disable application communication logging. The client dispatches received bytes in order on a separate worker from the pipe reader. If its 4096-frame queue fills, it faults the connection rather than silently dropping frames. `ReceiveQueueDepth` exposes the pending frame count. Rebuild and deploy the host and client together; replace any older INI that enables debug logging.

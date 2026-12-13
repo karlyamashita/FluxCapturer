@@ -1,6 +1,13 @@
 using System.Diagnostics;
 using FluxCapturer;
 
+// Handle version queries before acquiring the single-instance mutex.
+if (args.Length == 1 && args[0].Equals("--version", StringComparison.OrdinalIgnoreCase))
+{
+    Console.WriteLine(FcVersion.Value);
+    return 0;
+}
+
 FcLogging.Initialize(args);
 bool standalone = args.Any(arg => arg.Equals("--standalone", StringComparison.OrdinalIgnoreCase));
 string[] applicationArgs = args.Where((arg, index) =>
@@ -57,7 +64,7 @@ try
         return 0;
     }
 
-    Console.Error.WriteLine("Usage: FluxCapturer.exe [--standalone] | [<COM port> <baud rate>]");
+    Console.Error.WriteLine("Usage: FluxCapturer.exe [--standalone] | [--version] | [<COM port> <baud rate>]");
     return 2;
 }
 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

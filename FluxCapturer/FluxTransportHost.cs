@@ -14,10 +14,11 @@ public sealed class FluxTransportHost
     private readonly record struct DebugLogEntry(string Line, bool IsError);
 
     private static readonly Channel<DebugLogEntry> DebugLogChannel =
-        Channel.CreateUnbounded<DebugLogEntry>(new UnboundedChannelOptions
+        Channel.CreateBounded<DebugLogEntry>(new BoundedChannelOptions(4096)
         {
             SingleReader = true,
             SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait,
             AllowSynchronousContinuations = false
         });
 
@@ -62,7 +63,7 @@ public sealed class FluxTransportHost
                 FileShare.ReadWrite,
                 bufferSize: 16 * 1024,
                 useAsync: true);
-            await using var writer = new StreamWriter(stream) { AutoFlush = true };
+            await using var writer = new StreamWriter(stream);
 
             await foreach (DebugLogEntry entry in DebugLogChannel.Reader.ReadAllAsync().ConfigureAwait(false))
             {
@@ -73,11 +74,13 @@ public sealed class FluxTransportHost
                 }
 
                 await writer.WriteLineAsync(entry.Line).ConfigureAwait(false);
+                if (!DebugLogChannel.Reader.TryPeek(out _)) await writer.FlushAsync().ConfigureAwait(false);
             }
         }
         catch
         {
             // Diagnostics must never interrupt transport.
+            DebugLogChannel.Writer.TryComplete();
         }
     }
 
@@ -212,6 +215,16 @@ public sealed class FluxTransportHost
                 $"port={request.PortName}, baud={request.BaudRate}, dataBits={request.DataBits}, " +
                 $"parity={request.Parity}, stopBits={request.StopBits}, handshake={request.Handshake}, " +
                 $"DTR={request.DtrEnable}, RTS={request.RtsEnable}");
+
+            if (string.Equals(request.Kind, "version", StringComparison.OrdinalIgnoreCase))
+            {
+                await WriteFrameAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    Success = true,
+                    Version = FcVersion.Value
+                }), linked.Token).ConfigureAwait(false);
+                return;
+            }
 
             if (string.Equals(request.Kind, "serial", StringComparison.OrdinalIgnoreCase))
                 await OpenSerial(pipe, pipeWriteGate, request, linked.Token).ConfigureAwait(false);
@@ -597,10 +610,11 @@ public sealed class FluxTransportHost
 internal static class FluxBoundaryTrace
 {
     private static readonly Channel<string> TraceChannel =
-        Channel.CreateUnbounded<string>(new UnboundedChannelOptions
+        Channel.CreateBounded<string>(new BoundedChannelOptions(4096)
         {
             SingleReader = true,
             SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait,
             AllowSynchronousContinuations = false
         });
 
@@ -664,14 +678,18 @@ internal static class FluxBoundaryTrace
                 FileShare.ReadWrite,
                 bufferSize: 32 * 1024,
                 useAsync: true);
-            await using var writer = new StreamWriter(stream) { AutoFlush = true };
+            await using var writer = new StreamWriter(stream);
 
             await foreach (string line in TraceChannel.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
                 await writer.WriteLineAsync(line).ConfigureAwait(false);
+                if (!TraceChannel.Reader.TryPeek(out _)) await writer.FlushAsync().ConfigureAwait(false);
+            }
         }
         catch
         {
             // Diagnostics must never interrupt transport.
+            TraceChannel.Writer.TryComplete();
         }
     }
 

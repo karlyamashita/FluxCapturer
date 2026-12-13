@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text;
@@ -15,6 +16,10 @@ public sealed class FluxTransportSession : IAsyncDisposable
     private NamedPipeClientStream? _pipe;
     private CancellationTokenSource? _readCts;
     private Task? _readTask;
+    private Task? _dispatchTask;
+    private const int ReceiveQueueCapacity = 4096;
+    private int _receiveQueueDepth;
+    public int ReceiveQueueDepth => Volatile.Read(ref _receiveQueueDepth);
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly ConcurrentDictionary<ulong, TaskCompletionSource<bool>> _pendingTxAcks = new();
     private long _nextTxSequence;
@@ -22,6 +27,20 @@ public sealed class FluxTransportSession : IAsyncDisposable
     public bool IsConnected => _pipe?.IsConnected == true;
     public event EventHandler<byte[]>? DataReceived;
     public event EventHandler<string>? Faulted;
+
+    /// <summary>Queries the running host without opening or disturbing a transport.</summary>
+    public static async Task<string> GetHostVersionAsync(CancellationToken cancellationToken = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await pipe.ConnectAsync(5_000, timeout.Token).ConfigureAwait(false);
+        await WriteFrameAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(new FluxOpenRequest { Kind = "version" }), timeout.Token).ConfigureAwait(false);
+        var response = JsonSerializer.Deserialize<FluxOpenResponse>(await ReadFrameAsync(pipe, timeout.Token).ConfigureAwait(false));
+        if (response?.Success != true || string.IsNullOrWhiteSpace(response.Version))
+            throw new InvalidOperationException(response?.Error ?? "Host did not return a version.");
+        return response.Version;
+    }
 
     public Task OpenSerialAsync(
         string portName,
@@ -86,7 +105,15 @@ public sealed class FluxTransportSession : IAsyncDisposable
         _pipe = pipe;
         _nextTxSequence = 0;
         _readCts = new CancellationTokenSource();
-        _readTask = Task.Run(() => ReadLoopAsync(pipe, _readCts.Token), CancellationToken.None);
+        var token = _readCts.Token;
+        var queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(ReceiveQueueCapacity)
+        {
+            SingleReader = true, SingleWriter = true,
+            FullMode = BoundedChannelFullMode.Wait,
+            AllowSynchronousContinuations = false
+        });
+        _dispatchTask = Task.Run(() => DispatchAsync(pipe, queue.Reader, token));
+        _readTask = Task.Run(() => ReadLoopAsync(pipe, queue.Writer, token));
     }
 
     public async Task SendAsync(byte[] data, CancellationToken cancellationToken = default)
@@ -122,7 +149,34 @@ public sealed class FluxTransportSession : IAsyncDisposable
         }
     }
 
-    private async Task ReadLoopAsync(NamedPipeClientStream pipe, CancellationToken cancellationToken)
+    private async Task DispatchAsync(NamedPipeClientStream pipe, ChannelReader<byte[]> reader, CancellationToken token)
+    {
+        try
+        {
+            await foreach (var payload in reader.ReadAllAsync(token).ConfigureAwait(false))
+            {
+                Interlocked.Decrement(ref _receiveQueueDepth);
+                if (token.IsCancellationRequested) break;
+                DataReceived?.Invoke(this, payload);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_pipe, pipe))
+            {
+                FailPendingSends(ex);
+                pipe.Dispose();
+                try { Faulted?.Invoke(this, ex.Message); } catch { }
+            }
+        }
+        finally
+        {
+            while (reader.TryRead(out _)) Interlocked.Decrement(ref _receiveQueueDepth);
+        }
+    }
+
+    private async Task ReadLoopAsync(NamedPipeClientStream pipe, ChannelWriter<byte[]> writer, CancellationToken cancellationToken)
     {
         try
         {
@@ -134,7 +188,14 @@ public sealed class FluxTransportSession : IAsyncDisposable
                 if (frame.Type == RuntimeRxData)
                 {
                     if (frame.Payload.Length > 0)
-                        DataReceived?.Invoke(this, frame.Payload);
+                    {
+                        Interlocked.Increment(ref _receiveQueueDepth);
+                        if (!writer.TryWrite(frame.Payload))
+                        {
+                            Interlocked.Decrement(ref _receiveQueueDepth);
+                            throw new IOException("Flux Capturer RX queue full: consumer cannot keep up; connection closed to avoid silent data loss.");
+                        }
+                    }
                     continue;
                 }
 
@@ -156,11 +217,12 @@ public sealed class FluxTransportSession : IAsyncDisposable
         }
         finally
         {
+            writer.TryComplete();
             // Pipe disconnection is not necessarily reflected immediately by
             // NamedPipeClientStream.IsConnected. Never strand outstanding TX ACKs.
-            FailPendingSends(new IOException("Flux Capturer transport receive loop ended."));
             if (ReferenceEquals(_pipe, pipe))
             {
+                FailPendingSends(new IOException("Flux Capturer transport receive loop ended."));
                 _pipe = null;
                 try { pipe.Dispose(); } catch { }
             }
@@ -227,6 +289,8 @@ public sealed class FluxTransportSession : IAsyncDisposable
     {
         CancellationTokenSource? cts = _readCts;
         Task? readTask = _readTask;
+        Task? dispatchTask = _dispatchTask;
+        _dispatchTask = null;
         NamedPipeClientStream? pipe = _pipe;
         _readCts = null;
         _readTask = null;
@@ -238,6 +302,11 @@ public sealed class FluxTransportSession : IAsyncDisposable
         if (readTask is not null)
         {
             try { await readTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+            catch { }
+        }
+        if (dispatchTask is not null)
+        {
+            try { await dispatchTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
             catch { }
         }
         cts?.Dispose();
@@ -272,5 +341,6 @@ public sealed class FluxTransportSession : IAsyncDisposable
     {
         public bool Success { get; set; }
         public string? Error { get; set; }
+        public string? Version { get; set; }
     }
 }

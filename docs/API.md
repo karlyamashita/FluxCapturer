@@ -542,3 +542,16 @@ layered on top rather than changing the v1 transport contract.
 
 Breaking changes to the shared-memory layout, named-pipe framing, or IPC names
 described in `PROTOCOL.md` should be treated as protocol compatibility changes.
+
+## Querying the FC host version
+
+```csharp
+using FluxCapturer.Client;
+
+string version = await FluxTransportSession.GetHostVersionAsync();
+Console.WriteLine(version);
+```
+
+Returns the running host's build version (not the client DLL version). The host must already be running in normal or standalone mode. The request has a five-second timeout and accepts an optional cancellation token. Unsupported older hosts return an error. To inspect an executable without querying a running host, use `FluxCapturer.exe --version`.
+
+`FluxTransportSession.ReceiveQueueDepth` reports the number of pending RX frames awaiting event dispatch.

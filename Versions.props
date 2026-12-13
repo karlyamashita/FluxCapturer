@@ -1,14 +1,60 @@
+<?xml version='1.0' encoding='utf-8'?>
 <Project>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FluxCapturer'">
     <Version>1.0.0</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <InformationalVersion>1.0.0</InformationalVersion>
+    <ReleaseTitle>Receive Performance Improvements and Version Management</ReleaseTitle>
+    <ReleaseMessage>- Optimized named-pipe receive processing to improve high-throughput communication performance.
+- Separated incoming data reception from DataReceived event processing to reduce blocking.
+- Disabled diagnostic logging by default to reduce processing and disk I/O overhead.
+- Eliminated per-entry diagnostic log flushing.
+- Added bounded diagnostic logging queues to prevent excessive memory consumption.
+- Preserved incoming data ordering during asynchronous receive processing.
+- Added receive queue depth monitoring for performance diagnostics.
+- Added a host version query API for external applications, including Serial Flux.
+- Added command-line version reporting using the `--version` argument.
+- Added a Python-based Version Manager with version history, release titles and release messages.
+- Added synchronized version management for the FC host executable and client DLL.
+- Updated README, API and protocol documentation.</ReleaseMessage>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FluxCapturer.Client'">
     <Version>1.0.0</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <InformationalVersion>1.0.0</InformationalVersion>
+    <ReleaseTitle>Receive Performance Improvements and Version Management</ReleaseTitle>
+    <ReleaseMessage>- Optimized named-pipe receive processing to improve high-throughput communication performance.
+- Separated incoming data reception from DataReceived event processing to reduce blocking.
+- Disabled diagnostic logging by default to reduce processing and disk I/O overhead.
+- Eliminated per-entry diagnostic log flushing.
+- Added bounded diagnostic logging queues to prevent excessive memory consumption.
+- Preserved incoming data ordering during asynchronous receive processing.
+- Added receive queue depth monitoring for performance diagnostics.
+- Added a host version query API for external applications, including Serial Flux.
+- Added command-line version reporting using the `--version` argument.
+- Added a Python-based Version Manager with version history, release titles and release messages.
+- Added synchronized version management for the FC host executable and client DLL.
+- Updated README, API and protocol documentation.</ReleaseMessage>
   </PropertyGroup>
+  <ProjectExtensions>
+    <ReleaseHistory>
+      <Release version="1.0.0">
+        <Title>Receive Performance Improvements and Version Management</Title>
+        <Message>- Optimized named-pipe receive processing to improve high-throughput communication performance.
+- Separated incoming data reception from DataReceived event processing to reduce blocking.
+- Disabled diagnostic logging by default to reduce processing and disk I/O overhead.
+- Eliminated per-entry diagnostic log flushing.
+- Added bounded diagnostic logging queues to prevent excessive memory consumption.
+- Preserved incoming data ordering during asynchronous receive processing.
+- Added receive queue depth monitoring for performance diagnostics.
+- Added a host version query API for external applications, including Serial Flux.
+- Added command-line version reporting using the `--version` argument.
+- Added a Python-based Version Manager with version history, release titles and release messages.
+- Added synchronized version management for the FC host executable and client DLL.
+- Updated README, API and protocol documentation.</Message>
+      </Release>
+    </ReleaseHistory>
+  </ProjectExtensions>
 </Project>

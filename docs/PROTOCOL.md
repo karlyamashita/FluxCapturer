@@ -41,3 +41,7 @@ A runtime frame contains a one-byte type, an unsigned 64-bit sequence number, th
 ## Versioning
 
 Changes that break shared-memory layout, pipe framing, or the names above should be treated as a protocol compatibility change rather than an ordinary implementation change.
+
+### Host version query
+
+On a new transport pipe connection, send a length-prefixed UTF-8 JSON request `{"Kind":"version"}`. The host responds with length-prefixed JSON `{"Success":true,"Version":"1.0.0"}` (version reflects the running build), then closes the query connection. No runtime frames or transport open are required. Existing serial/TCP requests and framing are unchanged.
