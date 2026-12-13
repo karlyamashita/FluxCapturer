@@ -26,6 +26,9 @@ public sealed class FluxTransportSession : IAsyncDisposable
 
     public bool IsConnected => _pipe?.IsConnected == true;
     public event EventHandler<byte[]>? DataReceived;
+    // Ordered transport frames; delivered immediately without waiting to fill a batch.
+    public event EventHandler<IReadOnlyList<byte[]>>? DataBatchReceived;
+    private const int MaximumDispatchBatch = 100;
     public event EventHandler<string>? Faulted;
 
     /// <summary>Queries the running host without opening or disturbing a transport.</summary>
@@ -153,11 +156,32 @@ public sealed class FluxTransportSession : IAsyncDisposable
     {
         try
         {
-            await foreach (var payload in reader.ReadAllAsync(token).ConfigureAwait(false))
+            while (await reader.WaitToReadAsync(token).ConfigureAwait(false))
             {
-                Interlocked.Decrement(ref _receiveQueueDepth);
+                var batchHandler = DataBatchReceived;
+                if (batchHandler == null)
+                {
+                    if (reader.TryRead(out var single))
+                    {
+                        Interlocked.Decrement(ref _receiveQueueDepth);
+                        if (token.IsCancellationRequested) break;
+                        DataReceived?.Invoke(this, single);
+                    }
+                    continue;
+                }
+                var batch = new List<byte[]>(MaximumDispatchBatch);
+                while (batch.Count < MaximumDispatchBatch && reader.TryRead(out var payload))
+                {
+                    Interlocked.Decrement(ref _receiveQueueDepth);
+                    batch.Add(payload);
+                }
                 if (token.IsCancellationRequested) break;
-                DataReceived?.Invoke(this, payload);
+                if (batch.Count == 0) continue;
+                batchHandler(this, batch.AsReadOnly());
+                var individualHandler = DataReceived;
+                if (individualHandler != null)
+                    foreach (var payload in batch)
+                        individualHandler(this, payload);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

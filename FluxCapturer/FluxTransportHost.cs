@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO.Pipes;
 using System.IO.Ports;
 using System.Net.Sockets;
@@ -350,7 +350,8 @@ public sealed class FluxTransportHost
             int read = await serial.BaseStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (read <= 0) continue;
 
-            DebugLog(
+            if (FcLogging.Allows(FcLogLevel.Debug))
+                DebugLog(
                 $"RX {serial.PortName}: {read} byte(s): " +
                 $"{Convert.ToHexString(buffer.AsSpan(0, read))}");
 
@@ -389,7 +390,8 @@ public sealed class FluxTransportHost
             RuntimeFrame frame = ParseRuntimeFrame(
                 await ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false));
 
-            DebugLog(
+            if (FcLogging.Allows(FcLogLevel.Debug))
+                DebugLog(
                 $"TX frame from CC: type={frame.Type}, " +
                 $"seq={frame.Sequence}, bytes={frame.Payload.Length}: " +
                 $"{Convert.ToHexString(frame.Payload)}");

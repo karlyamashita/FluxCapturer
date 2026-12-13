@@ -555,3 +555,10 @@ Console.WriteLine(version);
 Returns the running host's build version (not the client DLL version). The host must already be running in normal or standalone mode. The request has a five-second timeout and accepts an optional cancellation token. Unsupported older hosts return an error. To inspect an executable without querying a running host, use `FluxCapturer.exe --version`.
 
 `FluxTransportSession.ReceiveQueueDepth` reports the number of pending RX frames awaiting event dispatch.
+
+### Batched transport reception (1.0.1)
+
+`FluxTransportSession.DataBatchReceived` delivers up to 100 already queued transport frames in FIFO order. It does not wait for a full batch. Frames are not necessarily complete application messages. Subscribe to either this event or `DataReceived` for normal consumption; subscribing to both delivers the same frames twice through separate callbacks. Legacy consumers need no changes. The pipe protocol is unchanged.
+
+### Diagnostic formatting (1.0.3)
+Based on 1.0.1. Serial RX/TX hexadecimal debug strings are not constructed when debug logging is disabled. No public API or wire protocol changes.
